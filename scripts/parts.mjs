@@ -67,15 +67,13 @@ const PARTS = {
   },
   async pandadown() {
     const dir = checkout("pandadown");
-    // stripped (20 MB of debug information otherwise), the builder's paths
-    // out of it; in its own build folder, whatever $CARGO_TARGET_DIR says
+    // as pandadown releases it (small, stripped), the builder's paths out of
+    // it; in its own build folder, whatever $CARGO_TARGET_DIR says
     const sysroot = execFileSync("rustc", ["--print", "sysroot"], { cwd: dir, encoding: "utf8" }).trim();
     const home = process.env.CARGO_HOME ?? join(homedir(), ".cargo");
-    await promisify(execFile)("cargo", ["build", "--release", "--locked", "--target", "wasm32-wasip1",
-      "--target-dir", "target", "--config", 'profile.release.strip="symbols"'],
-      { cwd: dir, env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: [`--remap-path-prefix=${sysroot}=/rust`,
-        `--remap-path-prefix=${home}=/cargo`,
-        `--remap-path-prefix=${dir}=/pandadown`].join("\x1f") } });
+    await promisify(execFile)("bash", ["scripts/build-wasm"], { cwd: dir, env: { ...process.env,
+      CARGO_TARGET_DIR: "target", CARGO_ENCODED_RUSTFLAGS: [`--remap-path-prefix=${sysroot}=/rust`,
+        `--remap-path-prefix=${home}=/cargo`, `--remap-path-prefix=${dir}=/pandadown`].join("\x1f") } });
     copyFileSync(join(dir, "target/wasm32-wasip1/release/pandadown.wasm"), join(LIB, "pandadown.wasm"));
     cpSync(join(dir, "THIRD-PARTY-NOTICES.md"), join(LIB, "host/pandadown-THIRD-PARTY-NOTICES.md"));
   },
