@@ -28,6 +28,8 @@
       "node": "./host/node.mjs",
       "default": "./host/browser.mjs"
     },
+    "#page-host": "./host/browser.mjs",
+    "#node-dir": "./host/node-dir.mjs",
     "#wasm-filter": "./host/wasm-filter.mjs"
   },
   "files": [

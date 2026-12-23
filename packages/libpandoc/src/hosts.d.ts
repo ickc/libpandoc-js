@@ -5,6 +5,16 @@ declare module "#host" {
   export function load(module: WebAssembly.Module, options: object): Promise<import("./pandoc.ts").Host>;
 }
 
+/** browser.mjs. */
+declare module "#page-host" {
+  export { load } from "#host";
+}
+
+declare module "#node-dir" {
+  /** A directory of the disk, to read, as a preopen named `name`. */
+  export function nodeDirectory(path: string, name: string): unknown;
+}
+
 declare module "#wasm-filter" {
   export function wasmFilter(source: ArrayBuffer | Uint8Array | WebAssembly.Module, options: object):
     Promise<import("./filters.ts").WasmFilter>;
