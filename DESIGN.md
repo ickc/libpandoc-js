@@ -23,6 +23,7 @@ So the small engine cannot stand in for `html` unseen: the names have to say whi
   else pandadown's, else an error that names the format and says what to give.
 - `json`: neither's; panir reads and writes it.
 - New: **`pandadown:html`**, what `pandoc -t html` writes with the three options above.
+  A fragment: a whole page (`standalone`, a template) is an error that points to `html`.
   The Rust and Python libraries are to have it too, so that a name means one thing
   everywhere.
 - Whether pandoc happens to be loaded already never changes an output.
