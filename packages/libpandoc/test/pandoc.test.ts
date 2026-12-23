@@ -166,12 +166,18 @@ test("what a filter throws comes out as it is, from pandoc's engine too", async 
 test("an instance that stopped: a StoppedError, then the next asynchronous call loads a new one", async () => {
   const source = counted();
   using lib = await load({ pandoc: source });
-  // conversions one inside the other until the stack ends, inside pandoc
-  const again: FilterFunction = (_, __, sync) => { sync.convert("a", { to: "latex", filters: [again] }); };
-  await assert.rejects(lib.convert("a", { to: "latex", filters: [again] }), (e) => e instanceof StoppedError);
+  // an instance that traps where it calls a filter, as one out of memory does anywhere
+  const { instantiate } = WebAssembly;
+  WebAssembly.instantiate = (async (module: WebAssembly.Module, imports: { libpandoc: object }) => {
+    Object.assign(imports.libpandoc, { filter() { throw new WebAssembly.RuntimeError("unreachable"); } });
+    return instantiate(module, imports as never);
+  }) as unknown as typeof instantiate;
+  await lib.loadPandoc();
+  WebAssembly.instantiate = instantiate;
+  await assert.rejects(lib.convert("a", { filters: [upper] }), (e) => e instanceof StoppedError && /unreachable/.test(e.message));
   assert.throws(() => lib.sync.convert("a"), /pandoc isn't loaded/);
   assert.equal(lib.sync.convert("a", { from: "pfm", to: "pfm" }), "a\n");
-  assert.deepEqual(await Promise.all([lib.convert("a"), lib.convert("b")]), ["<p>a</p>\n", "<p>b</p>\n"]);
+  assert.deepEqual(await Promise.all([lib.convert("a", { filters: [upper] }), lib.convert("b")]), ["<p>A</p>\n", "<p>b</p>\n"]);
   assert.equal(source.calls, 1, "the module is compiled already");
 });
 
