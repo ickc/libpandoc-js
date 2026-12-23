@@ -144,6 +144,19 @@ With Vite, the configuration needs `worker: { format: "es" }`. With esbuild (`--
 --splitting`), copy the two modules to where the scripts look for them:
 `libpandoc-wasm/libpandoc.wasm` beside the scripts, `libpandoc/pandadown.wasm` one folder up.
 
+## Time and memory
+
+500 KB of Markdown, the median of 7 conversions once loaded, and the most memory the whole process
+took (Node 26, AMD Ryzen 9 9950X; Node alone takes 0.2 GB):
+
+| | time | memory |
+|---|---|---|
+| `pfm` to `pandadown:html` | 17 ms | 0.2 GB |
+| the same with a JavaScript filter on every word | 0.11 s | 0.3 GB |
+| `pfm` to `latex`, with pandoc | 0.7 s | 0.5 GB |
+
+The first conversion with pandoc takes about half a second more, to load it.
+
 ## What is not there
 
 - Stopping a conversion that runs: end its Worker. (pandoc's own `timeout` option works.)
