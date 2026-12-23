@@ -1,0 +1,20 @@
+{
+  "name": "libpandoc-js",
+  "private": true,
+  "type": "module",
+  "license": "GPL-2.0-or-later",
+  "workspaces": [
+    "packages/libpandoc",
+    "packages/libpandoc-wasm",
+    "parts/panir/ts"
+  ],
+  "scripts": {
+    "parts": "node scripts/parts.mjs",
+    "build": "npm run build -w panir && npm run build -w libpandoc",
+    "check": "npm run check -w libpandoc",
+    "test": "npm run test -w libpandoc"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

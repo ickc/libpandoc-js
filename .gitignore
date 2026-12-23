@@ -1,0 +1,8 @@
+node_modules/
+/parts/
+/packages/libpandoc/dist/
+/packages/libpandoc/host/
+/packages/libpandoc/pandadown.wasm
+/packages/libpandoc-wasm/libpandoc.wasm
+/packages/libpandoc-wasm/THIRD-PARTY-NOTICES.txt
+*.tgz

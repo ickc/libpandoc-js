@@ -1,0 +1,51 @@
+{
+  "name": "libpandoc",
+  "version": "0.1.0",
+  "description": "pandoc for JavaScript, in process: Markdown by a small Rust engine, pandoc's other formats by pandoc itself as WebAssembly, filters in JavaScript",
+  "license": "GPL-2.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ickc/libpandoc-js.git",
+    "directory": "packages/libpandoc"
+  },
+  "keywords": [
+    "pandoc",
+    "markdown",
+    "commonmark",
+    "wasm",
+    "filter"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./pandadown.wasm": "./pandadown.wasm"
+  },
+  "files": [
+    "dist",
+    "host",
+    "pandadown.wasm",
+    "COPYING.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "panir": "^0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "libpandoc-wasm": "0.1.0"
+  }
+}

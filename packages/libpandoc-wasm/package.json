@@ -1,0 +1,27 @@
+{
+  "name": "libpandoc-wasm",
+  "version": "0.1.0",
+  "description": "pandoc as WebAssembly, for the libpandoc package: the module and where it is",
+  "license": "GPL-2.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ickc/libpandoc-js.git",
+    "directory": "packages/libpandoc-wasm"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./libpandoc.wasm": "./libpandoc.wasm"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "libpandoc.wasm",
+    "THIRD-PARTY-NOTICES.txt",
+    "COPYING.md"
+  ],
+  "sideEffects": false
+}
