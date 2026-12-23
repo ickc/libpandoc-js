@@ -3,8 +3,8 @@
 [pandoc](https://pandoc.org) in JavaScript, in process: no `pandoc` executable, in
 Node and in browsers, with filters written in JavaScript.
 
-**Being built: nothing here is published or works yet.** [DESIGN.md](DESIGN.md) says what
-it will be.
+**Being built: nothing here is published yet, and pandadown's engine is all that works.**
+[DESIGN.md](DESIGN.md) says what it will be.
 
 Two engines behind one interface:
 
