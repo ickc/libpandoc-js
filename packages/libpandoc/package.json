@@ -29,8 +29,14 @@
       "default": "./host/browser.mjs"
     },
     "#page-host": "./host/browser.mjs",
-    "#node-dir": "./host/node-dir.mjs",
+    "#node-dir": {
+      "node": "./host/node-dir.mjs",
+      "default": "./host/browser.mjs"
+    },
     "#wasm-filter": "./host/wasm-filter.mjs"
+  },
+  "browser": {
+    "./host/node-dir.mjs": false
   },
   "files": [
     "dist",
@@ -47,7 +53,8 @@
     "prepack": "npm run build",
     "check": "tsc -p tsconfig.test.json",
     "test": "node --test \"test/*.test.ts\"",
-    "test:browsers": "node test/browsers.ts"
+    "test:browsers": "node test/browsers.ts",
+    "test:bundlers": "node test/bundlers.ts"
   },
   "dependencies": {
     "@bjorn3/browser_wasi_shim": "0.4.2",
