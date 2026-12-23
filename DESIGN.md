@@ -75,6 +75,8 @@ await lib.write(doc, "latex");
 - **Errors**: `PandocError` with `kind`, pandoc's constructor names, in both engines. What
   a filter throws comes out of `convert` as it is, as in Python. After a `StoppedError` (out of memory),
   the next call loads a new instance.
+- **The output's type** follows from a format written as a literal: bytes for `docx+styles`, a string for
+  `latex`; for a format that is just a `string`, either.
 - **Warnings** of pandoc's: `load({ onWarning })` is given each, `{ message, type, ... }`, in the words
   of the Python library's; by default `console.warn`. pandadown has none.
 - **An option pandadown does not have** sends the conversion through pandoc, with pandadown's

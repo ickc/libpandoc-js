@@ -170,7 +170,7 @@ test("filters: this process's and pandoc's, in order; the synchronous methods in
   assert.equal(await convert([upper, add]), "A\n\nC\n");
   assert.equal(await convert([upper, "/work/exclaim.lua", add, add, { type: "lua", path: "/work/exclaim.lua" }, upper]),
     "A!!\n\nC\n!\n\nC\n!\n".replace(/C\n!/g, "C\n!"));
-  await assert.rejects(convert([{ type: "callback", index: 0 }]), { message: 'filters[0]: a function is given as it is, not as a "callback"' });
+  await assert.rejects(convert([{ type: "callback" }]), { message: 'filters[0]: a function is given as it is, not as a "callback"' });
   await assert.rejects(convert([upper, 3 as never]), { message: "filters[1]: a filter object, a function or one of pandoc's own, not 3" });
 });
 

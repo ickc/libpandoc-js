@@ -4,6 +4,7 @@ import type { Conversion, Pandoc } from "panir";
 
 import type { Call, Engines } from "./engines.ts";
 import type { Options } from "./options.ts";
+import type { Named, Output, Writing } from "./output.ts";
 
 /** A text: a string, or its bytes in UTF-8. (Or the bytes of a docx, an epub, ...) */
 export type Source = string | Uint8Array;
@@ -19,8 +20,9 @@ export class Sync {
   }
 
   /** `Libpandoc.convert`, synchronous. */
-  convert(source: Source | null, options?: Options): string | Uint8Array {
-    return this.#engines.convert(source, options).run();
+  convert<const T extends Named = undefined>(
+    source: Source | null, options?: Writing<T>): Output<T> {
+    return this.#engines.convert(source, options).run() as Output<T>;
   }
 
   /** `Libpandoc.read`, synchronous. */
@@ -34,8 +36,9 @@ export class Sync {
   }
 
   /** `Libpandoc.write`, synchronous. */
-  write(doc: Pandoc, to?: string | null, options?: Options): string | Uint8Array {
-    return this.#engines.write(doc, to, options).run();
+  write<const F extends Named = undefined, const T extends Named = undefined>(
+    doc: Pandoc, to?: F, options?: Writing<T>): Output<F, T> {
+    return this.#engines.write(doc, to, options).run() as Output<F, T>;
   }
 
   /** `Libpandoc.query`, synchronous. */
@@ -59,8 +62,9 @@ export class Libpandoc {
   /** Convert `source` as `pandoc` would with these options: a string for a
    *  text format, bytes for the others (docx, epub, ...). By default from
    *  markdown, to html. `null` for the options' "input-files". */
-  async convert(source: Source | null, options?: Options): Promise<string | Uint8Array> {
-    return this.#run(this.#engines.convert(source, options));
+  async convert<const T extends Named = undefined>(
+    source: Source | null, options?: Writing<T>): Promise<Output<T>> {
+    return await this.#run(this.#engines.convert(source, options)) as Output<T>;
   }
 
   /** Read `source` into a document (panir's `Pandoc`). `from` is a format
@@ -83,8 +87,9 @@ export class Libpandoc {
   /** Write a document as `convert` would from pandoc's JSON. `to` is the
    *  format (by default the options', else html). The other options are as
    *  `convert`'s, but not the input's. */
-  async write(doc: Pandoc, to?: string | null, options?: Options): Promise<string | Uint8Array> {
-    return this.#run(this.#engines.write(doc, to, options));
+  async write<const F extends Named = undefined, const T extends Named = undefined>(
+    doc: Pandoc, to?: F, options?: Writing<T>): Promise<Output<F, T>> {
+    return await this.#run(this.#engines.write(doc, to, options)) as Output<F, T>;
   }
 
   /** Ask pandoc: "version", "input-formats", "output-formats", ...
