@@ -182,4 +182,6 @@ how a version is released.
 
 ## Licence
 
-GPL-2.0-or-later ([COPYING.md](COPYING.md)), as pandoc.
+GPL-2.0-or-later ([COPYING.md](COPYING.md)), as pandoc. The notices of what the two modules are
+built from are in the packages: `host/pandadown-*-NOTICES.*`, and `libpandoc-wasm`'s
+`THIRD-PARTY-NOTICES.txt`.

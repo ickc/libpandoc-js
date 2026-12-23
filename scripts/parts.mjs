@@ -6,7 +6,7 @@
 //   node scripts/parts.mjs panir      # some: libpandoc, pandadown, panir
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,7 +75,9 @@ const PARTS = {
       CARGO_TARGET_DIR: "target", CARGO_ENCODED_RUSTFLAGS: [`--remap-path-prefix=${sysroot}=/rust`,
         `--remap-path-prefix=${home}=/cargo`, `--remap-path-prefix=${dir}=/pandadown`].join("\x1f") } });
     copyFileSync(join(dir, "target/wasm32-wasip1/release/pandadown.wasm"), join(LIB, "pandadown.wasm"));
-    cpSync(join(dir, "THIRD-PARTY-NOTICES.md"), join(LIB, "host/pandadown-THIRD-PARTY-NOTICES.md"));
+    mkdirSync(join(LIB, "host"), { recursive: true });
+    for (const f of ["THIRD-PARTY-NOTICES.md", "RUST-NOTICES.txt"])
+      copyFileSync(join(dir, f), join(LIB, "host", `pandadown-${f}`));
   },
   panir() {
     checkout("panir"); // a workspace of this repository: `npm ci` links it
