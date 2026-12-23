@@ -13,7 +13,7 @@ import { Para, Str, stringify } from "panir";
 import type { AnyFilter } from "panir";
 
 import { load, PandocError, StoppedError, wasmFilter } from "../src/index.ts";
-import type { FilterFunction, ModuleSource, Options } from "../src/index.ts";
+import type { FilterFunction, ModuleSource, Options, Warning } from "../src/index.ts";
 import { PANDOC_VERSION } from "../src/conversion.ts";
 import { compile } from "../src/module.ts";
 import { filterWasm } from "./wasm.ts";
@@ -119,6 +119,32 @@ test("read, readMany, write, query", async () => {
   await assert.rejects(small.query("version"), /only pandoc does this, so it needs pandoc/);
   await assert.rejects(small.loadPandoc(), PandocError);
   await assert.rejects(lib.convert(null), { message: "the source is text, a string or bytes, not null" });
+});
+
+test("pandoc's warnings, from every method, also of a call that fails", async (t) => {
+  const told: Warning[] = [];
+  using lib = await load({ pandoc: module, onWarning: (w) => told.push(w) });
+  const types = () => told.splice(0).map((w) => w.type);
+  await lib.convert("[@a]", { filters: ["citeproc"] });
+  assert.deepEqual(told.splice(0), [{ type: "CiteprocWarning", verbosity: "WARNING", pretty: "Citeproc: citation a not found",
+    message: "[CiteprocWarning] Citeproc: citation a not found" }]);
+  lib.sync.convert("![a](b.png)", { to: "docx" });
+  assert.deepEqual(types(), ["CouldNotFetchResource"]);
+  await lib.write(await lib.read("\\input{x}", "latex"), "docx");
+  await lib.readMany(["a", "\\input{x}"], "latex");
+  assert.deepEqual(types(), ["CouldNotLoadIncludeFile", "CouldNotLoadIncludeFile"]);
+  await assert.rejects(lib.convert("\\input{x}", { from: "latex", "fail-if-warnings": true }), PandocError);
+  assert.match(told[0]!.message, /^\[CouldNotLoadIncludeFile\] Could not load include file x.tex at - line 1/);
+  told.length = 0;
+  // (information is no warning: a page without a title)
+  await lib.convert("a", { standalone: true });
+  await lib.convert("a", { from: "pfm", to: "pfm" });
+  assert.deepEqual(told, []);
+
+  const warn = t.mock.method(console, "warn", () => {});
+  using plain = await load({ pandoc: module });
+  await plain.convert("[@a]", { filters: ["citeproc"] });
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [["pandoc: [CiteprocWarning] Citeproc: citation a not found"]]);
 });
 
 test("files: none, but the directories that Node opens", async () => {

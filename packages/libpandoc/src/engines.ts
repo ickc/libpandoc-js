@@ -11,8 +11,9 @@ import { messageOf, PandocError, StoppedError } from "./errors.ts";
 import { isPandocs, member, run } from "./filters.ts";
 import type { Guest, Member } from "./filters.ts";
 import type { Source, Sync } from "./library.ts";
-import { beyondPandadown, checkFragment, engineOf, given, needsPandoc, refuse } from "./options.ts";
+import { beyondPandadown, checkFragment, engineOf, given, isBinary, needsPandoc, refuse } from "./options.ts";
 import type { Given, Options } from "./options.ts";
+import { withoutTemporary } from "./pandoc.ts";
 import type { HostFilter, Pandoc, Result } from "./pandoc.ts";
 import type { Pandadown } from "./pandadown.ts";
 
@@ -21,6 +22,9 @@ export interface Call<T> {
   pandoc: boolean;
   run(): T;
 }
+
+/** What `pandoc_read_many` gives for a text: its document, or why not. */
+type Read = { error?: { kind: string; message: string } };
 
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
@@ -77,7 +81,8 @@ export class Engines {
     const texts = sources.map(textOf);
     const failed = (i: number, kind: string, message: string) => new PandocError(kind, `reading input ${i}: ${message}`);
     const run = pandoc
-      ? () => this.pandoc.use((host) => host.readMany(texts, { ...opts, from: format })).map((doc, i) => {
+      ? () => (JSON.parse(fromUtf8.decode(this.pandoc.output((abi) =>
+        abi.readMany(JSON.stringify({ options: { ...opts, from: format }, inputs: texts }))))) as Read[]).map((doc, i) => {
         if (doc.error) throw failed(i, doc.error.kind, doc.error.message);
         return fromJSON(doc);
       })
@@ -99,7 +104,7 @@ export class Engines {
 
   query(name: string, params: Record<string, unknown> | undefined): Call<unknown> {
     const { pandoc } = this;
-    return { pandoc: true, run: () => pandoc.use((host) => host.query({ ...params, query: name })) };
+    return { pandoc: true, run: () => JSON.parse(fromUtf8.decode(pandoc.output((abi) => abi.query(JSON.stringify({ ...params, query: name }))))) };
   }
 
   /** Whether a call is pandoc's to do; an error if it is, without pandoc. */
@@ -156,26 +161,29 @@ export class Engines {
       }
       last.push(member(filter, i));
     });
-    if (!runs.length) return this.pandoc.use((host) => host.convert(options, source));
-
     let thrown: { error: unknown } | undefined;
-    const callbacks = runs.map((filters): HostFilter => Object.assign((doc: Uint8Array, context: Uint8Array) => {
+    const callbacks = runs.map((filters): HostFilter => (doc, context) => {
       try {
-        // (the files pandoc keeps the input and the output in: "-" to its command)
-        const told = fromUtf8.decode(context).replace(/\/tmp\/libpandoc-\w+\/(stdin|stdout\.out)(?=")/g, "-");
+        const told = withoutTemporary(fromUtf8.decode(context));
         const out = run(filters, decode(fromUtf8.decode(doc)), JSON.parse(told), options, this.sync, this.#guest);
         return utf8.encode(serialize(out));
       } catch (error) {
         thrown = { error };
         throw error;
       }
-    }, { bytes: true as const }));
+    });
+    let out;
     try {
-      return this.pandoc.use((host) =>
-        host.convertWithFilters({ ...options, filters: entries }, source, callbacks, { separateFilters: false }));
+      out = this.pandoc.output((abi) => abi.convertFilters(JSON.stringify({ ...options, filters: entries }), source, callbacks));
     } catch (e) {
       // (pandoc says what the filter threw in its own words)
       throw thrown && !(e instanceof StoppedError) ? thrown.error : e;
+    }
+    if (isBinary(options.to ?? "html")) return out;
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(out);
+    } catch (e) {
+      throw new TypeError(`the output (${options.to}) isn't text`, { cause: e });
     }
   }
 
@@ -196,14 +204,14 @@ export class Engines {
         abiVersion: () => 1020,
         convert: (text, input) => answer(() => {
           const call = this.convert(input, options(text));
-          return call.pandoc ? this.pandoc.use((host) => host.abi.convert(text, input)) : call.run();
+          return call.pandoc ? this.pandoc.use((abi) => abi.convert(text, input)) : call.run();
         }),
         readMany: (text) => answer(() => {
           const request = JSON.parse(text) as { options: object; inputs: string[] };
           const opts = given(options(JSON.stringify(request.options)));
           const { from = "markdown" } = opts;
           if (this.#needsPandoc(opts, engineOf(from, "read", !!this.#pandoc)))
-            return this.pandoc.use((host) => host.abi.readMany(text));
+            return this.pandoc.use((abi) => abi.readMany(text));
           return `[${request.inputs.map((input) => {
             try {
               return this.#read(textOf(input), from, opts);
@@ -213,7 +221,7 @@ export class Engines {
           }).join(",")}]`;
         }),
         query: (text) => answer(() => (JSON.parse(text) as { query?: string }).query === "version" ? version
-          : this.pandoc.use((host) => host.abi.query(text))),
+          : this.pandoc.use((abi) => abi.query(text))),
       },
     };
   }
