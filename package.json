@@ -13,7 +13,8 @@
     "build": "npm run build -w panir && npm run build -w libpandoc",
     "check": "npm run check -w libpandoc",
     "test": "npm run test -w libpandoc",
-    "test:browsers": "npm run test:browsers -w libpandoc"
+    "test:browsers": "npm run test:browsers -w libpandoc",
+    "test:bundlers": "npm run test:bundlers -w libpandoc"
   },
   "engines": {
     "node": ">=24"

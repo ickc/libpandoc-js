@@ -31,7 +31,7 @@ So the small engine cannot stand in for `html` unseen: the names have to say whi
 
 ## Two packages, one repository
 
-- **`libpandoc`**: the interface, pandadown's wasm (0.6 MB with brotli, 0.8 MB with gzip), the hosts.
+- **`libpandoc`**: the interface, pandadown's wasm (0.45 MB with brotli, 0.58 MB with gzip), the hosts.
 - **`libpandoc-wasm`**: `libpandoc.wasm` (17 MB compressed), its notices, and its URL. No code.
   A GitHub release cannot serve a page (no CORS); npm's mirrors can.
 - `libpandoc/wasm/*.mjs` stay in libpandoc, which tests with them and builds Pyodide's
@@ -75,6 +75,10 @@ await lib.write(doc, "latex");
 - **Errors**: `PandocError` with `kind`, pandoc's constructor names, in both engines. What
   a filter throws comes out of `convert` as it is, as in Python. After a `StoppedError` (out of memory),
   the next call loads a new instance.
+- **The output's type** follows from a format written as a literal: bytes for `docx+styles`, a string for
+  `latex`; for a format that is just a `string`, either.
+- **Warnings** of pandoc's: `load({ onWarning })` is given each, `{ message, type, ... }`, in the words
+  of the Python library's; by default `console.warn`. pandadown has none.
 - **An option pandadown does not have** sends the conversion through pandoc, with pandadown's
   formats registered there; without pandoc it is an error naming the option. None is ignored.
   (Four of the readers' options are taken with the values that ask for nothing, as

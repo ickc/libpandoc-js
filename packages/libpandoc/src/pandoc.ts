@@ -1,7 +1,7 @@
 // pandoc's engine: an instance of libpandoc.wasm, loaded when it is first
 // needed, with pandadown's formats registered in it.
 
-import { PandocError, StoppedError } from "./errors.ts";
+import { messageOf, PandocError, StoppedError } from "./errors.ts";
 import { compile } from "./module.ts";
 import type { ModuleSource } from "./module.ts";
 import { FORMATS } from "./pandadown.ts";
@@ -20,19 +20,28 @@ export interface Abi {
 }
 
 /** A filter as libpandoc's host takes it, on bytes: pandoc's JSON and the context. */
-export type HostFilter = ((doc: Uint8Array, context: Uint8Array) => Uint8Array) & { bytes: true };
+export type HostFilter = (doc: Uint8Array, context: Uint8Array) => Uint8Array;
 
 /** An instance of libpandoc.wasm (host/core.mjs). */
 export interface Host {
-  abi: Abi;
-  convert(options: object, input: string | Uint8Array | null): string | Uint8Array;
-  convertWithFilters(options: object, input: string | Uint8Array | null, filters: HostFilter[],
-    how: { separateFilters: boolean }): string | Uint8Array;
-  readMany(inputs: string[], options: object): ({ error?: { kind: string; message: string } })[];
-  query(query: object): unknown;
+  abi: Abi & { convertFilters(options: string, input: string | Uint8Array | null, filters: HostFilter[]): Result };
   registerFormat(name: string, f: (input: string, context: never) => string): void;
   close(): void;
 }
+
+/** A warning of pandoc's: a citation or an image that isn't found, ... */
+export interface Warning {
+  /** What it says, its type before it: "[CouldNotFetchResource] Could not fetch resource a.png: ...". */
+  message: string;
+  /** pandoc's name for it. */
+  type: string;
+  /** pandoc's other fields: "pretty" (the message alone), "path", "line", ... */
+  [field: string]: unknown;
+}
+
+/** Text of pandoc's with "-", as its command has it, for the files it keeps
+ *  the input and the output of a call in. */
+export const withoutTemporary = (text: string) => text.replace(/\/tmp\/libpandoc-\w+\/(stdin|stdout\.out)\b/g, "-");
 
 /** The files pandoc sees: none by default. */
 export interface Files {
@@ -47,15 +56,17 @@ export class Pandoc {
   readonly #source: ModuleSource;
   readonly #files: Files;
   readonly #pandadown: Pandadown;
+  readonly #onWarning: (warning: Warning) => void;
   #module: WebAssembly.Module | undefined;
   #host: Host | undefined;
   #loading: Promise<void> | undefined;
   #closed = false;
 
-  constructor(source: ModuleSource, files: Files, pandadown: Pandadown) {
+  constructor(source: ModuleSource, files: Files, pandadown: Pandadown, onWarning: (warning: Warning) => void) {
     this.#source = source;
     this.#files = files;
     this.#pandadown = pandadown;
+    this.#onWarning = onWarning;
   }
 
   get loaded(): boolean {
@@ -85,22 +96,27 @@ export class Pandoc {
   }
 
   /** Call the instance. One that stops is dropped, and `load` makes another. */
-  use<T>(f: (host: Host) => T): T {
+  use(f: (abi: Host["abi"]) => Result): Result {
     const host = this.#host;
     if (!host) throw new Error("pandoc isn't loaded: a synchronous method needs `await lib.loadPandoc()` before it");
     try {
-      return f(host);
+      return f(host.abi);
     } catch (e) {
-      const { name, kind, message } = e as { name?: string; kind?: string; message: string };
-      if (name === "StoppedError") {
-        host.close();
-        if (this.#host === host) this.#host = undefined;
-        throw e instanceof StoppedError ? e : new StoppedError(message, { cause: e });
-      }
-      // (the host's own class, as this library's)
-      if (typeof kind === "string" && !(e instanceof PandocError)) throw new PandocError(kind, message, { cause: e });
-      throw e;
+      if ((e as Error).name !== "StoppedError") throw e;
+      host.close();
+      if (this.#host === host) this.#host = undefined;
+      throw e instanceof StoppedError ? e : new StoppedError(messageOf(e), { cause: e });
     }
+  }
+
+  /** The output of a call, or its error; its warnings told first. */
+  output(f: (abi: Host["abi"]) => Result): Uint8Array {
+    const [status, output, kind, message, log] = this.use(f);
+    for (const entry of JSON.parse(withoutTemporary(log)) as { type: string; verbosity?: string; pretty?: string }[])
+      if ((entry.verbosity ?? "WARNING") === "WARNING")
+        this.#onWarning({ ...entry, message: `[${entry.type}] ${entry.pretty ?? JSON.stringify(entry)}` });
+    if (status !== 0) throw new PandocError(kind ?? "Exception", message ?? "");
+    return output;
   }
 
   close(): void {

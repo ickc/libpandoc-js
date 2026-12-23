@@ -37,6 +37,13 @@ export interface Options {
   [key: string]: unknown;
 }
 
+/** pandoc's writers of bytes, not of text. */
+export const BINARY = ["docx", "odt", "epub", "epub2", "epub3", "pptx", "pdf", "chunkedhtml", "xlsx"] as const;
+
+/** Whether a format is written as bytes. */
+export const isBinary = (format: string) =>
+  !/\.lua$/i.test(format) && (BINARY as readonly string[]).includes(format.toLowerCase().replace(/^pandoc:/, "").split(/[+-]/, 1)[0]!);
+
 /** Options given, without those that aren't there, and `from` and `to` by
  *  those names. */
 export type Given = Record<string, unknown> & { from?: string; to?: string };

@@ -1,7 +1,7 @@
 // The filters of this process: panir's filter objects, functions, wasm filters.
 
 import { applyFilter, Conversion, parse, serialize } from "panir";
-import type { AnyFilter, Pandoc } from "panir";
+import type { Filter as FilterObject, Pandoc } from "panir";
 
 import type { FilterContext } from "./conversion.ts";
 import { messageOf } from "./errors.ts";
@@ -19,7 +19,7 @@ export type FilterFunction = (doc: Pandoc, conversion: Conversion, sync: Sync) =
 
 /** One of pandoc's own filters, which need pandoc: a Lua filter's path,
  *  "citeproc", "panclude", or an entry as in a defaults file. */
-export type PandocFilter = string | { type: string; path?: string; [key: string]: unknown };
+export type PandocFilter = string | { type: string; path?: string; roots?: readonly string[] };
 
 /** The pandoc a wasm filter calls, in the shape of libpandoc's hosts. */
 export interface Guest {
@@ -29,13 +29,16 @@ export interface Guest {
 
 /** A filter compiled to WebAssembly (`wasmFilter`). */
 export interface WasmFilter {
-  (doc: Uint8Array, context: Uint8Array, pandoc: Guest): Uint8Array;
   readonly bytes: true;
 }
 
+/** What it is to libpandoc's hosts. (Not in its type, or TypeScript would not
+ *  know which function one written in place among `filters` is.) */
+type RunWasm = (doc: Uint8Array, context: Uint8Array, pandoc: Guest) => Uint8Array;
+
 /** What `filters` lists: panir's filter objects, functions, wasm filters,
  *  pandoc's own. */
-export type Filter = AnyFilter | FilterFunction | WasmFilter | PandocFilter;
+export type Filter = FilterObject | FilterFunction | WasmFilter | PandocFilter;
 
 /** What a wasm filter is given: nothing but the document, by default. */
 export interface WasmFilterOptions {
@@ -65,7 +68,7 @@ export async function wasmFilter(source: ModuleSource, options: WasmFilterOption
 /** A filter of this process, and its place in the list given. */
 export interface Member {
   index: number;
-  filter: AnyFilter | FilterFunction | WasmFilter;
+  filter: FilterObject | FilterFunction | WasmFilter;
 }
 
 /** Whether a filter is one of pandoc's own. */
@@ -87,7 +90,7 @@ export function run(filters: Member[], doc: Pandoc, context: FilterContext, opti
   for (const { index, filter } of filters) {
     if ("bytes" in filter) {
       const utf8 = new TextEncoder();
-      const out = filter(utf8.encode(serialize(doc)), utf8.encode(JSON.stringify(context)), guest);
+      const out = (filter as unknown as RunWasm)(utf8.encode(serialize(doc)), utf8.encode(JSON.stringify(context)), guest);
       try {
         doc = parse(new TextDecoder().decode(out));
       } catch (e) {

@@ -1,0 +1,120 @@
+# Release both packages when a tag vVERSION is pushed: all of CI, then
+# libpandoc-wasm and libpandoc to npm, then a GitHub release. npm trusts this
+# workflow (trusted publishing, OpenID Connect): no token is stored. The setup
+# is in RELEASING.md.
+#
+# Run by hand, it is a rehearsal: everything is built, checked, packed,
+# installed from the packed files and run, and nothing is published.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: The versions agree, a tag is that version, and npm has panir
+        id: v
+        run: |
+          tag=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then tag=("$GITHUB_REF_NAME"); fi
+          node scripts/release-check.mjs "$RUNNER_TEMP/notes.md" "${tag[@]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  # the files that are published, tried first
+  pack:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - run: node scripts/parts.mjs
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/pack.mjs dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  npm:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [check, ci, pack]
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      TAG: ${{ needs.check.outputs.prerelease == 'true' && 'next' || 'latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      # trusted publishing needs npm 11.5 or later
+      - run: npm install -g npm@latest
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+      # (a version already there is left: the first one is published by hand,
+      # and a release that failed later is run again)
+      - run: |
+          for name in libpandoc-wasm libpandoc; do
+            there=$(node -e 'import("./scripts/npm.mjs").then(({ onNpm }) => console.log(onNpm(process.argv[1])))' "$name@$VERSION")
+            if [ "$there" = true ]; then echo "$name $VERSION is published already"; continue; fi
+            npm publish "./dist/$name-$VERSION.tgz" --provenance --access public --tag "$TAG"
+          done
+
+  github:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [check, npm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: notes
+      - name: A GitHub release for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then echo "released already"; exit; fi
+          args=(--verify-tag --title "libpandoc for JavaScript $VERSION" --notes-file notes/notes.md)
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}"
