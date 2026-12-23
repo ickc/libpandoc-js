@@ -31,7 +31,7 @@ So the small engine cannot stand in for `html` unseen: the names have to say whi
 
 ## Two packages, one repository
 
-- **`libpandoc`**: the interface, pandadown's wasm (0.6 MB with brotli, 0.8 MB with gzip), the hosts.
+- **`libpandoc`**: the interface, pandadown's wasm (0.45 MB with brotli, 0.58 MB with gzip), the hosts.
 - **`libpandoc-wasm`**: `libpandoc.wasm` (17 MB compressed), its notices, and its URL. No code.
   A GitHub release cannot serve a page (no CORS); npm's mirrors can.
 - `libpandoc/wasm/*.mjs` stay in libpandoc, which tests with them and builds Pyodide's

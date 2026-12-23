@@ -1,4 +1,4 @@
-// Both engines in a page's Worker, in Chromium, Firefox and WebKit: the
+// Both engines in a page's Worker, and the README's page, in Chromium, Firefox and WebKit: the
 // package as it is built, from a server that writes the imports' names as
 // paths, as a bundler would.
 //
@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pageFile } from "./readme.ts";
 import { filterWasm } from "./wasm.ts";
 
 /** Runs in the Worker (as text: it uses nothing from here). */
@@ -64,8 +65,11 @@ const directory = (specifier: string) => fileURLToPath(new URL(".", import.meta.
 const FOLDERS: Record<string, string> = { libpandoc: package_, "libpandoc-wasm": directory("libpandoc-wasm"),
   panir: join(directory("panir"), ".."), shim: directory("@bjorn3/browser_wasi_shim") };
 const IMPORTS: Record<string, string> = { "#host": "/libpandoc/host/browser.mjs", "#wasm-filter": "/libpandoc/host/wasm-filter.mjs",
-  panir: "/panir/dist/index.js", "@bjorn3/browser_wasi_shim": "/shim/index.js" };
+  libpandoc: "/libpandoc/dist/index.js", "libpandoc-wasm": "/libpandoc-wasm/index.js", panir: "/panir/dist/index.js", "@bjorn3/browser_wasi_shim": "/shim/index.js" };
 const TYPES: Record<string, string> = { ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm" };
+/** A script with its imports' names as paths. */
+const script = (text: string) => text.replace(/((?:from|import)\s*\(?\s*)"([^"./][^"]*)"/g,
+  (all, before: string, specifier: string) => (IMPORTS[specifier] ? `${before}"${IMPORTS[specifier]}"` : all));
 const WRITTEN: Record<string, [type: string, body: string | Uint8Array]> = {
   "/": ["text/html", `<!doctype html><script type="module">
     const worker = new Worker("/worker.js", { type: "module" });
@@ -74,6 +78,9 @@ const WRITTEN: Record<string, [type: string, body: string | Uint8Array]> = {
   </script>`],
   "/worker.js": ["text/javascript", `(${worker})().catch((e) => postMessage({ checks: 0, failures: [String(e?.stack ?? e)] }));`],
   "/filter.wasm": ["application/wasm", filterWasm()],
+  "/readme/": ["text/html", '<!doctype html><body><script type="module" src="main.js"></script>'],
+  "/readme/main.js": ["text/javascript", pageFile("main.js")],
+  "/readme/worker.js": ["text/javascript", script(pageFile("worker.js"))],
 };
 
 let fetched = 0;
@@ -89,8 +96,7 @@ const server = createServer((request, response) => {
   if (!(name in FOLDERS) || !type || !existsSync(file)) return response.writeHead(404).end();
   if (path === "/libpandoc-wasm/libpandoc.wasm") fetched++;
   if (type !== "text/javascript") return createReadStream(file).pipe(response.writeHead(200, { "content-type": type }));
-  return send(type, readFileSync(file, "utf8").replace(/((?:from|import)\s*\(?\s*)"([^"./][^"]*)"/g,
-    (all, before: string, specifier: string) => (IMPORTS[specifier] ? `${before}"${IMPORTS[specifier]}"` : all)));
+  return send(type, script(readFileSync(file, "utf8")));
 }).listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
 
@@ -114,6 +120,9 @@ for (const name of asked.length ? asked : ["chromium", "firefox", "webkit"]) {
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
     const result = await (await page.waitForFunction("window.result", undefined, { timeout: 120_000 })).jsonValue();
     const { checks, failures } = result as { checks: number; failures: string[] };
+    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/readme/`);
+    const shown = await (await page.waitForFunction("document.body.textContent.trim()", undefined, { timeout: 60_000 })).jsonValue();
+    if (shown !== "<p><em>hi</em></p>") failures.push(`the README's page: ${shown}`);
     console.log(`${name} ${browser.version()}: ${checks - failures.length} of ${checks} checks, ${Math.round(performance.now() - start)} ms`);
     for (const failure of failures) console.log(`  ${failure}`);
     if (failures.length || !checks) process.exitCode = 1;
