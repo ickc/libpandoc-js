@@ -1,102 +1,66 @@
-// The library's methods, and what each does.
+// The interface: the methods asynchronous, and the same ones synchronous.
 
-import { Conversion, fromJSON, parse, serialize } from "panir";
-import type { Pandoc } from "panir";
+import type { Conversion, Pandoc } from "panir";
 
-import { contextOf, READ_MANY, readOptions } from "./conversion.ts";
-import { messageOf, PandocError } from "./errors.ts";
-import { members, run } from "./filters.ts";
-import { checkFragment, checkPandadown, engineOf, given, refuse } from "./options.ts";
-import type { Given, Options } from "./options.ts";
-import type { Pandadown } from "./pandadown.ts";
+import type { Call, Engines } from "./engines.ts";
+import type { Options } from "./options.ts";
 
-/** A text: a string, or its bytes in UTF-8. */
+/** A text: a string, or its bytes in UTF-8. (Or the bytes of a docx, an epub, ...) */
 export type Source = string | Uint8Array;
 
-/** The library's methods, synchronous: a filter's third argument, and `lib.sync`. */
+/** The library's methods, synchronous: `lib.sync`, and a filter's third
+ *  argument. One that needs pandoc throws unless it is loaded
+ *  (`await lib.loadPandoc()`). */
 export class Sync {
-  readonly #pandadown: Pandadown;
+  readonly #engines: Engines;
 
-  constructor(pandadown: Pandadown) {
-    this.#pandadown = pandadown;
+  constructor(engines: Engines) {
+    this.#engines = engines;
   }
 
   /** `Libpandoc.convert`, synchronous. */
-  convert(source: Source, options?: Options): string | Uint8Array {
-    const opts = given(options);
-    checkFragment(opts);
-    const from = opts.from ?? "markdown";
-    const to = opts.to ?? "html";
-    const reader = engineOf(from, "read");
-    const writer = engineOf(to, "write");
-    checkPandadown(opts);
-    const filters = members((opts["filters"] ?? []) as unknown[]);
-    const pandadown = this.#pandadown;
-    const input = reader === "json" ? textOf(source) : lines(textOf(source), opts) + "\n";
-    if (!filters.length && reader === "pandadown" && /^(pandadown:)?html$/i.test(to))
-      return ended(pandadown.html(input, from, reading(opts)));
-
-    let doc = reader === "json" ? parseInput(input) : undefined;
-    let json = reader === "json" ? "" : pandadown.read(input, from, reading(opts));
-    if (filters.length) doc = run(filters, doc ?? decode(json), contextOf(opts, from, to), opts, this);
-    if (doc) json = serialize(doc);
-    return ended(writer === "json" ? json : pandadown.write(json, to, writing(opts)));
+  convert(source: Source | null, options?: Options): string | Uint8Array {
+    return this.#engines.convert(source, options).run();
   }
 
   /** `Libpandoc.read`, synchronous. */
-  read(source: Source, from?: string | Conversion | null, options?: Options): Pandoc {
-    if (from instanceof Conversion) return this.readMany([source], from, options)[0]!;
-    const opts = given(options);
-    refuse(opts, (k) => k === "to" || k === "output-file", "read", "it gives the document");
-    if (from) opts.from = from;
-    return decode(this.convert(source, { ...opts, to: "json" }) as string);
+  read(source: Source | null, from?: string | Conversion | null, options?: Options): Pandoc {
+    return this.#engines.read(source, from, options).run();
   }
 
   /** `Libpandoc.readMany`, synchronous. */
   readMany(sources: readonly Source[], from?: string | Conversion | null, options?: Options): Pandoc[] {
-    if (!Array.isArray(sources)) throw new TypeError("readMany takes a list of texts (read reads one)");
-    const conversion = from instanceof Conversion;
-    const opts: Given = { ...(conversion ? readOptions(from) : {}), ...given(options) };
-    refuse(opts, (k) => !READ_MANY.has(k), "readMany", "it takes only the options that affect reading");
-    if (from && !conversion) opts.from = from;
-    const format = opts.from ?? "markdown";
-    const reader = engineOf(format, "read");
-    checkPandadown(opts);
-    return sources.map((source, i) => {
-      try {
-        const input = textOf(source);
-        return reader === "json" ? parseInput(input) : decode(this.#pandadown.read(lines(input, opts), format, reading(opts)));
-      } catch (e) {
-        if (e instanceof PandocError) throw new PandocError(e.kind, `reading input ${i}: ${e.message}`, { cause: e });
-        throw e;
-      }
-    });
+    return this.#engines.readMany(sources, from, options).run();
   }
 
   /** `Libpandoc.write`, synchronous. */
   write(doc: Pandoc, to?: string | null, options?: Options): string | Uint8Array {
-    const opts = given(options);
-    refuse(opts, (k) => ["from", "input-files", "input-file"].includes(k), "write", "its input is the document");
-    if (to) opts.to = to;
-    return this.convert(serialize(doc), { ...opts, from: "json" });
+    return this.#engines.write(doc, to, options).run();
+  }
+
+  /** `Libpandoc.query`, synchronous. */
+  query(name: string, params?: Record<string, unknown>): unknown {
+    return this.#engines.query(name, params).run();
   }
 }
 
-/** The library: `load` gives one. Every method is asynchronous, and `sync`
- *  has the same ones synchronous. */
+/** The library: `load` gives one. Every method is asynchronous, as it loads
+ *  pandoc when it needs it, and `sync` has the same ones synchronous. */
 export class Libpandoc {
+  readonly #engines: Engines;
   /** The same methods, synchronous. */
   readonly sync: Sync;
 
-  constructor(sync: Sync) {
-    this.sync = sync;
+  constructor(engines: Engines) {
+    this.#engines = engines;
+    this.sync = engines.sync = new Sync(engines);
   }
 
   /** Convert `source` as `pandoc` would with these options: a string for a
    *  text format, bytes for the others (docx, epub, ...). By default from
-   *  markdown, to html. */
-  async convert(source: Source, options?: Options): Promise<string | Uint8Array> {
-    return this.sync.convert(source, options);
+   *  markdown, to html. `null` for the options' "input-files". */
+  async convert(source: Source | null, options?: Options): Promise<string | Uint8Array> {
+    return this.#run(this.#engines.convert(source, options));
   }
 
   /** Read `source` into a document (panir's `Pandoc`). `from` is a format
@@ -104,8 +68,8 @@ export class Libpandoc {
    *  conversion the filter runs in: `source` is then read as that conversion
    *  reads its input. The other options are as `convert`'s, but not the
    *  output's. */
-  async read(source: Source, from?: string | Conversion | null, options?: Options): Promise<Pandoc> {
-    return this.sync.read(source, from, options);
+  async read(source: Source | null, from?: string | Conversion | null, options?: Options): Promise<Pandoc> {
+    return this.#run(this.#engines.read(source, from, options));
   }
 
   /** Read many texts, each on its own: for a filter that reads many
@@ -113,58 +77,40 @@ export class Libpandoc {
    *  options, those that affect reading. Fails as the first text that can't
    *  be read. */
   async readMany(sources: readonly Source[], from?: string | Conversion | null, options?: Options): Promise<Pandoc[]> {
-    return this.sync.readMany(sources, from, options);
+    return this.#run(this.#engines.readMany(sources, from, options));
   }
 
   /** Write a document as `convert` would from pandoc's JSON. `to` is the
    *  format (by default the options', else html). The other options are as
    *  `convert`'s, but not the input's. */
   async write(doc: Pandoc, to?: string | null, options?: Options): Promise<string | Uint8Array> {
-    return this.sync.write(doc, to, options);
+    return this.#run(this.#engines.write(doc, to, options));
   }
-}
 
-const reading = (options: Given) => ({
-  columns: options["columns"] as number | undefined,
-  tabStop: options["preserve-tabs"] ? 0 : (options["tab-stop"] as number | undefined) ?? 4,
-});
-
-const writing = (options: Given) => ({
-  columns: options["columns"] as number | undefined,
-  wrap: options["wrap"] as string | undefined,
-});
-
-/** An output with a newline at its end, as pandoc gives each fragment. */
-const ended = (text: string) => (text.endsWith("\n") ? text : text + "\n");
-
-/** A document from an engine's JSON. */
-const decode = (json: string) => fromJSON(JSON.parse(json));
-
-/** A document from the caller's JSON. */
-function parseInput(json: string): Pandoc {
-  try {
-    return parse(json);
-  } catch (e) {
-    throw new PandocError("PandocParseError", `JSON parse error: ${messageOf(e)}`, { cause: e });
+  /** Ask pandoc: "version", "input-formats", "output-formats", ...
+   *  (libpandoc.h, `pandoc_query`), with the query's other fields. */
+  async query(name: string, params?: Record<string, unknown>): Promise<unknown> {
+    return this.#run(this.#engines.query(name, params));
   }
-}
 
-/** A text with its last line ended, as pandoc ends it when it expands the
- *  tabs. (A conversion adds a newline more: a code block left open at the
- *  end shows them.) */
-const lines = (text: string, options: Given) => (text && reading(options).tabStop ? ended(text) : text);
+  /** Load pandoc now, for `sync` or for a filter that needs it. */
+  async loadPandoc(): Promise<void> {
+    await this.#engines.pandoc.load();
+  }
 
-/** The text of a source, prepared as pandoc does: a byte order mark and
- *  carriage returns left out; Latin-1 when its bytes aren't UTF-8. */
-function textOf(source: Source): string {
-  let text: string;
-  if (typeof source === "string") text = source;
-  else if (source instanceof Uint8Array) {
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(source);
-    } catch {
-      text = Array.from(source, (b) => String.fromCharCode(b)).join("");
-    }
-  } else throw new TypeError(`the source is text, a string or bytes, not ${source === null ? "null" : typeof source}`);
-  return text.replace(/^\uFEFF/, "").replaceAll("\r", "");
+  /** Free pandoc's instance: its memory, in Node its temporary folder. A
+   *  call that needs pandoc fails after it. */
+  close(): void {
+    this.#engines.close();
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
+  }
+
+  async #run<T>(call: Call<T>): Promise<T> {
+    // (again if another call, waiting for the same instance, stopped it)
+    while (call.pandoc && !this.#engines.pandoc.loaded) await this.loadPandoc();
+    return call.run();
+  }
 }

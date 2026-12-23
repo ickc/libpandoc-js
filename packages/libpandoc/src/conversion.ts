@@ -90,10 +90,8 @@ const READ = ["abbreviations", "data-dir", "default-image-extension", "indented-
 /** What `readMany` takes. */
 export const READ_MANY = new Set([...READ, "from", "preserve-tabs", "sandbox", "timeout"]);
 
-/** The reader's options, as a filter is told them, that have an option's
- *  key, with the values that say nothing. */
-const READER: Record<string, unknown> = { "default-image-extension": "", "indented-code-classes": [],
-  "strip-comments": false, "tab-stop": 4 };
+/** The reader's options, as a filter is told them, that are an option's too. */
+const READER = ["default-image-extension", "indented-code-classes", "strip-comments", "tab-stop"];
 
 /** The options to read a fragment as `conversion` reads its input: its
  *  format and the options that affect reading; its tabs kept, as Lua's
@@ -105,9 +103,8 @@ export function readOptions(conversion: Conversion): Given {
   if (options) {
     for (const k of READ) if (options[k] !== undefined && options[k] !== null) out[k] = options[k];
   } else if (readerOptions) {
-    for (const [k, nothing] of Object.entries(READER))
-      if (k in readerOptions && String(readerOptions[k]) !== String(nothing)) out[k] = readerOptions[k];
-    const changes = /^(reject|all)-changes$/.exec(String(readerOptions["track-changes"]));
+    for (const k of READER) if (k in readerOptions) out[k] = readerOptions[k];
+    const changes = /^(accept|reject|all)-changes$/.exec(String(readerOptions["track-changes"]));
     if (changes) out["track-changes"] = changes[1];
   }
   const asked = options?.["sandbox"] ?? false;

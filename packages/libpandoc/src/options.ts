@@ -1,5 +1,6 @@
 // The options, the formats' names, and what they ask of which engine.
 
+import { isPandocs } from "./filters.ts";
 import type { Filter } from "./filters.ts";
 import { FORMATS, FRAGMENT } from "./pandadown.ts";
 import { formatError, optionError, PandocError } from "./errors.ts";
@@ -65,19 +66,24 @@ export function refuse(options: Given, refused: (key: string) => boolean, method
 const WITH_PANDOC = 'load({ pandoc }), with pandoc from "libpandoc-wasm"';
 
 /** Who reads or writes a format: pandadown, pandoc, or neither ("json":
- *  panir does). By its name alone, as the name chooses the engine: an
+ *  panir does). By its name alone, and whether pandoc was given (`both`): an
  *  error for one that nobody has. */
-export function engineOf(format: string, call: "read" | "write"): "pandadown" | "json" | "pandoc" {
+export function engineOf(format: string, call: "read" | "write", both: boolean): "pandadown" | "json" | "pandoc" {
   const written = format.toLowerCase();
   const [name, extensions] = [written.split(/[+-]/, 1)[0]!, written.replace(/^[^+-]*/, "")];
   if (written === "json") return "json";
-  if (name.startsWith("pandoc:") || written.endsWith(".lua")) throw needsPandoc(format, call);
-  // (a bare name of pandadown's: without pandoc, there is one engine)
-  const known = FORMATS.find((f) => f === name || f === `pandadown:${name}`);
-  if (!known) throw name.startsWith("pandadown:") ? unknownFormat(format, call) : needsPandoc(format, call);
-  if (known === "pandadown:html") {
-    if (call === "read")
-      throw name === "html" ? needsPandoc(format, call) : formatError(format, "pandadown:html is written, not read");
+  const ours = written.endsWith(".lua") ? undefined
+    : FORMATS.includes(name) ? name
+    // (a bare name of pandadown's: without pandoc, there is one engine)
+    : !both && FORMATS.includes(`pandadown:${name}`) && !(name === "html" && call === "read") ? `pandadown:${name}`
+    : undefined;
+  if (!ours) {
+    if (/^pandadown:(?!.*\.lua$)/.test(written)) throw unknownFormat(format, call);
+    if (both) return "pandoc";
+    throw unknownFormat(format, call, `: pandadown doesn't ${call} it, so it needs pandoc: ${WITH_PANDOC}`);
+  }
+  if (ours === "pandadown:html") {
+    if (call === "read") throw formatError(format, "pandadown:html is written, not read");
     if (extensions) throw formatError(format, `pandadown:html has no extensions (${extensions})`);
   }
   return "pandadown";
@@ -89,9 +95,6 @@ function unknownFormat(format: string, call: "read" | "write", why = "") {
   const [kind, way] = kinds[call];
   return new PandocError(kind, `Unknown ${way} format '${format}'${why}`);
 }
-
-const needsPandoc = (format: string, call: "read" | "write") =>
-  unknownFormat(format, call, `: pandadown doesn't ${call} it, so it needs pandoc: ${WITH_PANDOC}`);
 
 /** The options pandadown has, each with what its value must be. */
 const PANDADOWN: Record<string, [(v: unknown) => boolean, string]> = {
@@ -106,17 +109,27 @@ const PANDADOWN: Record<string, [(v: unknown) => boolean, string]> = {
   timeout: [(v) => typeof v === "number" && v >= 0, "a number of seconds"],
 };
 
-/** An error unless pandadown does what these options ask. */
-export function checkPandadown(options: Given) {
+/** Options of pandoc's readers with the values that ask for nothing: what a
+ *  filter is told of the reader's options says them all. */
+const NOTHING: Record<string, unknown> = { "default-image-extension": "", "indented-code-classes": [],
+  "strip-comments": false, "track-changes": "accept" };
+
+/** What these options ask that pandadown doesn't do, if anything. An error
+ *  for a value that can't be. */
+export function beyondPandadown(options: Given): string | undefined {
   for (const [key, value] of Object.entries(options)) {
     const option = Object.hasOwn(PANDADOWN, key) ? PANDADOWN[key] : undefined;
-    if (!option) throw optionError(`the option "${key}" isn't pandadown's, so it needs pandoc: ${WITH_PANDOC}`);
-    if (!option[0](value)) throw optionError(`${key}: ${option[1]}, not ${JSON.stringify(value)}`);
+    if (option) {
+      if (!option[0](value)) throw optionError(`${key}: ${option[1]}, not ${JSON.stringify(value)}`);
+    } else if (!Object.hasOwn(NOTHING, key) || JSON.stringify(value) !== JSON.stringify(NOTHING[key]))
+      return `the option "${key}" isn't pandadown's`;
   }
-  for (const f of (options["filters"] ?? []) as unknown[])
-    if (typeof f === "string" || (typeof f === "object" && f !== null && typeof (f as { type?: unknown }).type === "string"))
-      throw optionError(`the filter ${JSON.stringify(f)} is pandoc's, so it needs pandoc: ${WITH_PANDOC}`);
+  const filter = (options["filters"] as unknown[] | undefined)?.find(isPandocs);
+  return filter === undefined ? undefined : `the filter ${JSON.stringify(filter)} is pandoc's`;
 }
+
+/** An error for what `beyondPandadown` says, without pandoc. */
+export const needsPandoc = (what: string) => optionError(`${what}, so it needs pandoc: ${WITH_PANDOC}`);
 
 /** What makes a whole page of the output, or goes around it in one. */
 const PAGE = ["standalone", "template", "include-in-header", "include-before-body", "include-after-body",

@@ -10,6 +10,16 @@ export class PandocError extends Error {
   }
 }
 
+/** pandoc's instance stopped in the middle of a call, most likely out of
+ *  memory (WebAssembly's 4 GiB). The next asynchronous call that needs
+ *  pandoc loads a new one. */
+export class StoppedError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "StoppedError";
+  }
+}
+
 /** An option that can't be, or can't be here. */
 export const optionError = (message: string) => new PandocError("PandocOptionError", message);
 

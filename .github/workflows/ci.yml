@@ -42,3 +42,21 @@ jobs:
       - run: npm run build
       - run: npm run check
       - run: npm test
+
+  browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - run: node scripts/parts.mjs
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save playwright@1.65.1
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:browsers

@@ -1,11 +1,15 @@
-// The filters of this process: panir's filter objects and functions.
+// The filters of this process: panir's filter objects, functions, wasm filters.
 
-import { applyFilter, Conversion } from "panir";
+import { applyFilter, Conversion, parse, serialize } from "panir";
 import type { AnyFilter, Pandoc } from "panir";
 
 import type { FilterContext } from "./conversion.ts";
+import { messageOf } from "./errors.ts";
 import type { Sync } from "./library.ts";
+import { bytesOf } from "./module.ts";
+import type { ModuleSource } from "./module.ts";
 import type { Given } from "./options.ts";
+import type { Abi } from "./pandoc.ts";
 
 /** A filter that is a function: it changes the document or returns one. It
  *  is told the conversion it runs in, and given the library's synchronous
@@ -17,30 +21,80 @@ export type FilterFunction = (doc: Pandoc, conversion: Conversion, sync: Sync) =
  *  "citeproc", "panclude", or an entry as in a defaults file. */
 export type PandocFilter = string | { type: string; path?: string; [key: string]: unknown };
 
-/** What `filters` lists: panir's filter objects, functions, pandoc's own. */
-export type Filter = AnyFilter | FilterFunction | PandocFilter;
+/** The pandoc a wasm filter calls, in the shape of libpandoc's hosts. */
+export interface Guest {
+  abi: Abi;
+  query(query: object): unknown;
+}
+
+/** A filter compiled to WebAssembly (`wasmFilter`). */
+export interface WasmFilter {
+  (doc: Uint8Array, context: Uint8Array, pandoc: Guest): Uint8Array;
+  readonly bytes: true;
+}
+
+/** What `filters` lists: panir's filter objects, functions, wasm filters,
+ *  pandoc's own. */
+export type Filter = AnyFilter | FilterFunction | WasmFilter | PandocFilter;
+
+/** What a wasm filter is given: nothing but the document, by default. */
+export interface WasmFilterOptions {
+  /** Its name, in messages and as its first argument. */
+  name?: string;
+  /** Environment variables: names and values, or in Node names alone, their
+   *  values this process's. By default, in Node, those $LIBPANDOC_WASM_ENV names. */
+  env?: Record<string, string> | readonly string[];
+  /** The most memory it may have, in bytes. By default, in Node, $LIBPANDOC_WASM_MAX_MEMORY. */
+  maxMemory?: number | null;
+  /** Directories it sees, as preopens of @bjorn3/browser_wasi_shim. By
+   *  default, in Node, those of $LIBPANDOC_WASM_DIRS, to read. */
+  preopens?: readonly unknown[];
+  /** Where the lines of its standard error go: by default to the console. */
+  stderr?: (line: string) => void;
+}
+
+/** A filter from a WebAssembly module: a pandoc JSON filter built for WASI
+ *  (`wasm32-wasip1`). For a filter one doesn't trust: it sees the document
+ *  and what `options` give it. What it asks of pandoc goes to `lib.sync`,
+ *  without files. */
+export async function wasmFilter(source: ModuleSource, options: WasmFilterOptions = {}): Promise<WasmFilter> {
+  const { wasmFilter: make } = await import("#wasm-filter");
+  return make(await bytesOf(source), options);
+}
 
 /** A filter of this process, and its place in the list given. */
 export interface Member {
   index: number;
-  filter: AnyFilter | FilterFunction;
+  filter: AnyFilter | FilterFunction | WasmFilter;
 }
 
-/** The filters of this process, each with its place. */
-export function members(filters: readonly unknown[]): Member[] {
-  return filters.map((filter, index) => {
-    if (typeof filter !== "function" && (typeof filter !== "object" || filter === null || Array.isArray(filter)))
-      throw new TypeError(`filters[${index}]: a filter object, a function or one of pandoc's own, `
-        + `not ${Array.isArray(filter) ? "a list" : String(filter)}`);
-    return { index, filter: filter as Member["filter"] };
-  });
+/** Whether a filter is one of pandoc's own. */
+export const isPandocs = (filter: unknown): filter is PandocFilter => typeof filter === "string"
+  || (typeof filter === "object" && filter !== null && typeof (filter as { type?: unknown }).type === "string");
+
+/** A filter of this process, checked. */
+export function member(filter: unknown, index: number): Member {
+  if (typeof filter !== "function" && (typeof filter !== "object" || filter === null || Array.isArray(filter)))
+    throw new TypeError(`filters[${index}]: a filter object, a function or one of pandoc's own, `
+      + `not ${Array.isArray(filter) ? "a list" : String(filter)}`);
+  return { index, filter: filter as Member["filter"] };
 }
 
 /** The document after these filters, one after the other on the same
  *  object. What one throws comes out as it is. */
-export function run(filters: Member[], doc: Pandoc, context: FilterContext, options: Given, sync: Sync): Pandoc {
+export function run(filters: Member[], doc: Pandoc, context: FilterContext, options: Given, sync: Sync, guest: Guest): Pandoc {
   const { filters: _, ...told } = options;
   for (const { index, filter } of filters) {
+    if ("bytes" in filter) {
+      const utf8 = new TextEncoder();
+      const out = filter(utf8.encode(serialize(doc)), utf8.encode(JSON.stringify(context)), guest);
+      try {
+        doc = parse(new TextDecoder().decode(out));
+      } catch (e) {
+        throw new Error(`filters[${index}] wrote what is not a document: ${messageOf(e)}`, { cause: e });
+      }
+      continue;
+    }
     // (one for each: what a filter does to it doesn't reach the next)
     const conversion = Conversion.fromContext(structuredClone(context), { ...told });
     if (typeof filter !== "function") {
