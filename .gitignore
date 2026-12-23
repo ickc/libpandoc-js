@@ -6,3 +6,5 @@ node_modules/
 /packages/libpandoc-wasm/libpandoc.wasm
 /packages/libpandoc-wasm/THIRD-PARTY-NOTICES.txt
 *.tgz
+/packages/libpandoc/README.md
+/dist/
