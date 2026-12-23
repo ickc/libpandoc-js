@@ -26,7 +26,8 @@ So the small engine cannot stand in for `html` unseen: the names have to say whi
   A fragment: a whole page (`standalone`, a template) is an error that points to `html`.
   The Rust and Python libraries are to have it too, so that a name means one thing
   everywhere.
-- Whether pandoc happens to be loaded already never changes an output.
+- Whether pandoc happens to be loaded already never changes an output, nor what a filter is
+  told (`PANDOC_VERSION` too, a constant that the tests compare with the module's).
 
 ## Two packages, one repository
 
@@ -61,17 +62,29 @@ await lib.write(doc, "latex");
 - **Every method is asynchronous, and `lib.sync` has the same ones synchronous**: a method
   loads what the call needs, then calls its twin. `lib.sync` throws if the engine is not
   loaded (`await lib.loadPandoc()` loads it). A filter is synchronous, because pandoc calls
-  it from inside a run, so it is given `lib.sync`.
+  it from inside a run, so it is given `lib.sync`. (A conversion by pandadown whose filter
+  asks pandoc for something doesn't load it: `loadPandoc` first.)
 - **Filters**, in `options.filters`, mixed and in order: panir's filter objects; functions
   `(doc, conversion, sync)` that change the document or return one; wasm filters; pandoc's
   own (a Lua path, `"citeproc"`, `"panclude"`), which need pandoc. The same in both engines.
+  Consecutive ones of this process share one exchange with pandoc and one document. What
+  a wasm filter writes is read by panir, so there is no switch to have pandoc check it
+  (`$LIBPANDOC_SEPARATE_FILTERS` of the other libraries does nothing here).
+- **A wasm filter** is `await wasmFilter(source, { name, env, maxMemory, preopens, stderr })`. What it
+  asks of pandoc goes to this library's engines by the same names, without files.
 - **Errors**: `PandocError` with `kind`, pandoc's constructor names, in both engines. What
   a filter throws comes out of `convert` as it is, as in Python. After a `StoppedError` (out of memory),
   the next call loads a new instance.
 - **An option pandadown does not have** sends the conversion through pandoc, with pandadown's
   formats registered there; without pandoc it is an error naming the option. None is ignored.
-- Files: none by default. Node may open directories, a page may give files in memory, as the
-  hosts do now.
+  (Four of the readers' options are taken with the values that ask for nothing, as
+  `"strip-comments": false`: a filter is told them, and reads fragments with them.)
+- Files: none by default. Node may open directories (`load({ pandoc, preopens: { "/work": "." } })`),
+  a page may give files in memory (`load({ pandoc, files: { "/tmp/a.bib": text } })`), as the
+  hosts do. (On Windows, node:wasi can't list a folder: there Node uses the page's host,
+  its `/tmp` in memory, and the directories opened are read only.) pandadown's command can't be told their names, so `rebase_relative_paths` with
+  `input-files` is an error.
+- `lib.close()`, and `using`: pandoc's instance is freed, and a call that needs it fails.
 
 ## Stages
 

@@ -12,7 +12,8 @@
     "parts": "node scripts/parts.mjs",
     "build": "npm run build -w panir && npm run build -w libpandoc",
     "check": "npm run check -w libpandoc",
-    "test": "npm run test -w libpandoc"
+    "test": "npm run test -w libpandoc",
+    "test:browsers": "npm run test:browsers -w libpandoc"
   },
   "engines": {
     "node": ">=24"
