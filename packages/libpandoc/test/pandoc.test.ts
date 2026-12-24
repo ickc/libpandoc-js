@@ -151,9 +151,8 @@ test("files: none, but the directories that Node opens", async () => {
   writeFileSync(join(dir, "in.md"), "*a*");
   using opened = await load({ pandoc: module, preopens: { "/work": dir } });
   assert.equal(await opened.convert(null, { from: "pfm", to: "plain", "input-files": ["/work/in.md"] }), "a\n");
-  const written = opened.convert("*a*", { "output-file": "/work/out.html" });
-  if (process.platform === "win32") await assert.rejects(written, PandocError);
-  else assert.deepEqual([await written, readFileSync(join(dir, "out.html"), "utf8")], ["", "<p><em>a</em></p>\n"]);
+  assert.equal(await opened.convert("*a*", { "output-file": "/work/out.html" }), "");
+  assert.equal(readFileSync(join(dir, "out.html"), "utf8"), "<p><em>a</em></p>\n");
   await assert.rejects(opened.convert(null, { from: "pfm+rebase_relative_paths", "input-files": ["/work/in.md"] }),
     /rebase_relative_paths needs the files' names/);
   await assert.rejects(lib.convert(null, { "input-files": ["/work/in.md"] }), PandocError);

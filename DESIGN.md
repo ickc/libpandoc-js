@@ -85,8 +85,7 @@ await lib.write(doc, "latex");
   `"strip-comments": false`: a filter is told them, and reads fragments with them.)
 - Files: none by default. Node may open directories (`load({ pandoc, preopens: { "/work": "." } })`),
   a page may give files in memory (`load({ pandoc, files: { "/tmp/a.bib": text } })`), as the
-  hosts do. (On Windows, node:wasi can't list a folder: there Node uses the page's host,
-  its `/tmp` in memory, and the directories opened are read only.) pandadown's command can't be told their names, so `rebase_relative_paths` with
+  hosts do. pandadown's command can't be told their names, so `rebase_relative_paths` with
   `input-files` is an error.
 - `lib.close()`, and `using`: pandoc's instance is freed, and a call that needs it fails.
 
