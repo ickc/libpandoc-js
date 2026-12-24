@@ -110,7 +110,7 @@ const withFiles = await load({ pandoc, preopens: { "/work": "." } }); // in a pa
 await withFiles.convert(null, { "input-files": ["/work/a.md"], from: "pfm", to: "html" }); // "<p><em>hi</em></p>\n"
 ```
 
-pandoc may write in a directory given so (on Windows it may only read).
+pandoc may write in a directory given so.
 
 ## In a page
 

@@ -46,7 +46,7 @@ export const withoutTemporary = (text: string) => text.replace(/\/tmp\/libpandoc
 /** The files pandoc sees: none by default. */
 export interface Files {
   /** In Node: directories of the disk by the path pandoc sees them at,
-   *  `{ "/work": "." }`. pandoc may read and write in them (on Windows, read). */
+   *  `{ "/work": "." }`. pandoc may read and write in them. */
   preopens?: Record<string, string> | undefined;
   /** In a page: files in memory, in pandoc's /tmp, `{ "/tmp/a.bib": text }`. */
   files?: Record<string, string | Uint8Array> | undefined;
@@ -83,9 +83,7 @@ export class Pandoc {
 
   async #start() {
     this.#module ??= await compile(this.#source);
-    const host = globalThis.process?.platform === "win32"
-      ? await loadOnWindows(this.#module, this.#files.preopens)
-      : await (await import("#host")).load(this.#module, this.#files);
+    const host = await (await import("#host")).load(this.#module, this.#files);
     for (const name of FORMATS)
       host.registerFormat(name, (input, context) => this.#pandadown.answer(input, context));
     if (this.#closed) {
@@ -125,12 +123,4 @@ export class Pandoc {
     this.#host = undefined;
     this.#module = undefined;
   }
-}
-
-/** An instance in Node on Windows, whose node:wasi can't list a folder, so
- *  that pandoc can't remove its temporary one: with a page's host, its /tmp
- *  in memory. */
-async function loadOnWindows(module: WebAssembly.Module, preopens: Record<string, string> = {}): Promise<Host> {
-  const [{ load }, { nodeDirectory }] = await Promise.all([import("#page-host"), import("#node-dir")]);
-  return load(module, { preopens: Object.entries(preopens).map(([name, path]) => nodeDirectory(path, name)) });
 }
