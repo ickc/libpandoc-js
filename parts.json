@@ -10,7 +10,7 @@
   },
   "pandadown": {
     "repository": "https://github.com/ickc/pandadown",
-    "commit": "d67006be1899492d9b297d3ddac44eee9deef2c8"
+    "commit": "3dc9556584d59f16dcc3d54942b4eb916ee0ad4b"
   },
   "panir": {
     "repository": "https://github.com/ickc/panir",
