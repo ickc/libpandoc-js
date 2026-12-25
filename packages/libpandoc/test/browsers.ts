@@ -37,7 +37,7 @@ async function worker() {
   const upper = { Str: (s: { text: string }) => Str(s.text.toUpperCase()) };
   const filter = await wasmFilter(at("/filter.wasm"), { name: "filter.wasm", env: { DO: "upper" } });
   const small = await load();
-  const lib = await load({ pandoc, files: { "/tmp/in.md": "*file*" } });
+  const lib = await load({ pandoc, files: { "/tmp/in.md": "*file*", "/tmp/link.md": "[a](b.md)" } });
   const text = "# hi {#a}\n\n| a | *b* |\n|---|----|\n| 漢字 | `d` |\n\n" + "hi *hi* [hi](u) 😀\n".repeat(200);
   const page = { from: "pfm", to: "pandadown:html", filters: [upper, filter] };
   const html = await small.convert(text, page) as string;
@@ -52,6 +52,9 @@ async function worker() {
   await check("the same by both", async () => await lib.convert(text, { ...page, "fail-if-warnings": false }) === html, true);
   await check("a docx", async () => lib.convert(await lib.convert("*a*", { from: "pfm", to: "docx" }), { from: "docx", to: "pfm" }), "*a*\n");
   await check("a file in memory", () => lib.convert(null, { "input-files": ["/tmp/in.md"] }), "<p><em>file</em></p>\n");
+  await check("its name is pandadown's too", () => lib.convert(null,
+    { from: "pfm+rebase_relative_paths", to: "html", "input-files": ["/tmp/link.md"] }),
+    '<p><a href="/tmp/b.md">a</a></p>\n');
   await check("what a filter throws", () => lib.convert("a", { filters: [() => { throw new RangeError("mine"); }] }), "RangeError: mine");
   await check("directories are Node's", () => load({ preopens: {} }), "TypeError: preopens are Node's: in a page, files");
   lib.close();
