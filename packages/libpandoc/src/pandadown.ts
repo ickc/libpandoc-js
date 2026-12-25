@@ -93,10 +93,11 @@ export class Pandadown {
   answer(input: string, context: FormatContext): string {
     const { call, format } = context;
     if (call === "read") {
-      if (context.sources?.some((s) => s.name !== "-") && /\+rebase_relative_paths/i.test(format))
-        throw new Error("rebase_relative_paths needs the files' names, which pandadown can't be told here");
+      // the files the text is made of, for rebase_relative_paths and each
+      // one's metadata block
+      const sources = (context.sources ?? []).map((s) => `--source=${s.line}:${s.name}`);
       // (pandoc expanded the tabs, or was told to keep them)
-      return this.#run(input, ["-f", bare(format), "-t", "json",
+      return this.#run(input, ["-f", bare(format), "-t", "json", ...sources,
         ...reading({ tabStop: 0, columns: context["reader-options"]?.columns })]);
     }
     const options = context["writer-options"];

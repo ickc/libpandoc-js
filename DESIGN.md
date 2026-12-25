@@ -85,8 +85,9 @@ await lib.write(doc, "latex");
   `"strip-comments": false`: a filter is told them, and reads fragments with them.)
 - Files: none by default. Node may open directories (`load({ pandoc, preopens: { "/work": "." } })`),
   a page may give files in memory (`load({ pandoc, files: { "/tmp/a.bib": text } })`), as the
-  hosts do. pandadown's command can't be told their names, so `rebase_relative_paths` with
-  `input-files` is an error.
+  hosts do. pandoc tells a registered format's reader each file's name and first line, which go to
+  pandadown's command as `--source=LINE:PATH`: `rebase_relative_paths` works with `input-files`, and
+  pfm reads each file's metadata block.
 - `lib.close()`, and `using`: pandoc's instance is freed, and a call that needs it fails.
 
 ## Stages

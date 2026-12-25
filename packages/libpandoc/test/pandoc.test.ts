@@ -1,6 +1,6 @@
 // pandoc's engine: when it is loaded, what it does, wasm filters in both engines.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -153,10 +153,30 @@ test("files: none, but the directories that Node opens", async () => {
   assert.equal(await opened.convert(null, { from: "pfm", to: "plain", "input-files": ["/work/in.md"] }), "a\n");
   assert.equal(await opened.convert("*a*", { "output-file": "/work/out.html" }), "");
   assert.equal(readFileSync(join(dir, "out.html"), "utf8"), "<p><em>a</em></p>\n");
-  await assert.rejects(opened.convert(null, { from: "pfm+rebase_relative_paths", "input-files": ["/work/in.md"] }),
-    /rebase_relative_paths needs the files' names/);
   await assert.rejects(lib.convert(null, { "input-files": ["/work/in.md"] }), PandocError);
   await assert.rejects(load({ files: {} }), { message: "files are a page's: in Node, preopens" });
+});
+
+test("files' names: pandadown rebases links and reads each file's metadata, as pandoc does", async () => {
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  mkdirSync(join(dir, "trees"), { recursive: true });
+  writeFileSync(join(dir, "notes/a.md"), "---\na: 1\n---\n\n![w](wren.jpg) ![o][oak] [up](../map.pdf) [u](https://example.org/) [h](#x)\n");
+  // (no final line ending)
+  writeFileSync(join(dir, "trees/b.md"), "---\nb: 2\n---\n\n![beech](beech.jpg)\n\n[oak]: oak.jpg");
+  using opened = await load({ pandoc: module, preopens: { "/work": dir } });
+  for (const files of [["/work/notes/a.md"], ["/work/notes/a.md", "/work/trees/b.md"]]) {
+    const read = async (from: string) => JSON.parse(await opened.convert(null, { from, to: "json", "input-files": files }) as string);
+    const format = "commonmark_x+rebase_relative_paths";
+    const theirs = await read(format);
+    assert.deepEqual(await read(`pandadown:${format}`), theirs);
+    assert.match(JSON.stringify(theirs), /"\/work\/notes\/wren\.jpg"/);
+    const pfm = await read("pfm+rebase_relative_paths");
+    assert.match(JSON.stringify(pfm.blocks), /"\/work\/notes\/wren\.jpg"/);
+    if (files.length === 2) {
+      assert.match(JSON.stringify(pfm.blocks), /"\/work\/trees\/oak\.jpg".*"\/work\/trees\/beech\.jpg"/);
+      assert.deepEqual(Object.keys(pfm.meta), ["a", "b"]);
+    }
+  }
 });
 
 test("filters: this process's and pandoc's, in order; the synchronous methods inside a run", async () => {
